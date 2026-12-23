@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Make a Wish — Birthday Surprise</title>
+<meta name="claude:search" content="A birthday greeting maker. You write a wish, add up to three photos and get a link. The recipient opens a gift, blows out cake candles with the microphone, then sees the wish, balloons with photos and fireworks.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lobster&family=Nunito:wght@500;800&display=swap">
+<style>
+*{box-sizing:border-box;margin:0}
+body{font-family:Nunito,system-ui,sans-serif;background:linear-gradient(160deg,#ff5f8f,#8b4bd8 55%,#3a2a8c);color:#fff;min-height:100vh;text-align:center;overflow-x:hidden;transition:filter .6s}
+h1,h2{font-family:Lobster,cursive;font-weight:400;overflow-wrap:anywhere;text-shadow:0 4px 0 #0003}
+h1{font-size:clamp(36px,11vw,56px);line-height:1.15;color:#ffe27a}
+h2{font-size:30px;color:#ffe27a}
+p{line-height:1.55}
+.screen{position:relative;z-index:2;max-width:430px;margin:auto;padding:64px 20px 40px;animation:in .7s}
+@keyframes in{from{opacity:0;transform:scale(.92) translateY(20px)}}
+input,textarea{width:100%;margin-top:12px;padding:14px;border-radius:16px;border:0;background:#fff;color:#2b1b55;font:500 16px Nunito,system-ui,sans-serif}
+button{margin-top:14px;width:100%;padding:15px;border:0;border-radius:40px;background:#ffd23f;color:#3b1d60;font:800 17px Nunito,system-ui,sans-serif;cursor:pointer;box-shadow:0 5px 0 #0003}
+button:active{transform:translateY(3px);box-shadow:none}
+button.alt{background:#ffffff30;color:#fff}
+[hidden]{display:none!important}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+.up{display:block;margin-top:12px;padding:14px;border:2px dashed #fff9;border-radius:16px;cursor:pointer;font-weight:800}
+.thumbs{display:flex;justify-content:center;gap:8px;margin-top:10px}
+.thumbs img{width:76px;height:76px;object-fit:cover;border-radius:12px}
+.photo{display:block;width:100%;margin-bottom:18px;padding:8px 8px 28px;background:#fff;border-radius:8px;animation:in .6s}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<style>
+.flags{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-around;z-index:1;border-top:3px solid #fff8}
+.flags i{width:26px;height:32px;clip-path:polygon(0 0,100% 0,50% 100%);animation:sw 2s ease-in-out infinite alternate;transform-origin:top}
+@keyframes sw{from{transform:rotate(-9deg)}to{transform:rotate(9deg)}}
+.fl{position:fixed;bottom:-140px;width:52px;height:66px;border-radius:50%;opacity:.55;z-index:0;pointer-events:none;animation:up linear infinite}
+.fl:after{content:"";position:absolute;top:100%;left:50%;width:1px;height:60px;background:#fff9}
+@keyframes up{to{transform:translateY(calc(-100vh - 220px)) rotate(12deg)}}
+canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
+</style>
+<div class="flags" id="flags"></div>
+<canvas id="fx"></canvas>
+
+<form id="form" class="screen">
+  <h1>Birthday Surprise 🎉</h1>
+  <p>Create a greeting and send the link. Your wish opens when they blow out the candles.</p>
+  <input id="name" placeholder="Birthday person's name" maxlength="30" required>
+  <input id="age" type="number" placeholder="How old are they turning?" min="1" max="120" required>
+  <textarea id="msg" rows="4" placeholder="Your wish" maxlength="300" required></textarea>
+  <label class="up" for="photos">📷 Add photos (up to 3)</label>
+  <input id="photos" type="file" accept="image/*" multiple>
+  <div class="thumbs" id="thumbs"></div>
+  <input id="from" placeholder="From (your name)" maxlength="30" required>
+  <button id="create">🎁 Create greeting</button>
+  <p id="status" role="status"></p>
+</form>
+
+<section id="ready" class="screen" hidden>
+  <h1>Your gift is ready! 💌</h1>
+  <p>Copy the link and send it to the birthday person.</p>
+  <input id="link" readonly aria-label="Greeting link">
+  <button id="copy">🔗 Copy link</button>
+  <button id="preview" class="alt">👀 Preview</button>
+  <button id="again" class="alt">New greeting</button>
+  <p id="copied" role="status"></p>
+</section>
+
+<style>
+.gift{position:relative;width:170px;height:140px;margin:80px auto 30px;background:#ff3d71;border-radius:8px;animation:shake 1.6s infinite;cursor:pointer}
+.gift:before{content:"";position:absolute;top:-28px;left:-10px;right:-10px;height:36px;background:#ff6b93;border-radius:8px}
+.gift:after{content:"🎀";position:absolute;top:-82px;left:0;right:0;font-size:58px}
+.gift i{position:absolute;top:-28px;bottom:0;left:72px;width:26px;background:#ffd23f;z-index:1}
+@keyframes shake{0%,60%,100%{transform:rotate(0)}70%{transform:rotate(-6deg)}80%{transform:rotate(6deg)}90%{transform:rotate(-3deg)}}
+</style>
+<section id="gift" class="screen" hidden>
+  <h1 id="giftName"></h1>
+  <p id="giftFrom"></p>
+  <div class="gift" id="box"><i></i></div>
+  <button id="open">Open your gift</button>
+</section>
+
+<style>
+body.dark{filter:none;background:radial-gradient(circle at 50% 60%,#4a2a5e,#0d0820 75%)}
+body.dark .flags,body.dark .fl{opacity:.2}
+.cake{position:relative;width:270px;margin:80px auto 0}
+.candles{position:absolute;bottom:100%;left:16px;right:16px;display:flex;justify-content:center;gap:8px}
+.c{flex:none;width:10px;height:46px;margin:0;padding:0;border-radius:3px;box-shadow:none;background:repeating-linear-gradient(45deg,#fff 0 5px,#4fd3f0 5px 10px);position:relative}
+.c:active{transform:none}
+.c:before{content:"";position:absolute;left:-2px;bottom:100%;width:14px;height:23px;border-radius:50% 50% 45% 45%/65% 65% 35% 35%;background:radial-gradient(circle at 50% 75%,#fff 15%,#ffd166 45%,#ff7b00);box-shadow:0 0 30px 6px #ffb34788;animation:f .25s infinite alternate}
+.c.off:before{background:#ddd;box-shadow:none;opacity:0;animation:smoke 1.2s}
+@keyframes f{to{transform:scale(.88,1.12) rotate(4deg)}}
+@keyframes smoke{from{opacity:.8}to{transform:translateY(-34px) scale(.5,1.8)}}
+.l1,.l2,.l3{position:relative;margin:auto}
+.l1{width:200px;height:52px;background:#ff8fb8;border-radius:18px 18px 0 0}
+.l2{width:235px;height:56px;background:#ffcf70;border-radius:12px 12px 0 0}
+.l3{width:270px;height:62px;background:#8a4a35;border-radius:12px}
+.l1:after,.l2:after,.l3:after{content:"";position:absolute;left:0;right:0;top:0;height:18px;background:radial-gradient(circle at 50% 0,#fff8ee 62%,#0000 65%) 0 0/30px 30px repeat-x}
+.plate{height:14px;width:310px;margin-left:-20px;background:#e9e4ff;border-radius:50%}
+</style>
+<section id="party" class="screen" hidden>
+  <h2 id="partyName"></h2>
+  <p id="hint">Close your eyes, make a wish and blow out the candles!</p>
+  <div class="cake"><div class="candles" id="candles"></div><div class="l1"></div><div class="l2"></div><div class="l3"></div><div class="plate"></div></div>
+  <button id="mic">🎤 Turn on microphone</button>
+  <p id="note" role="status"></p>
+</section>
+
+<style>
+.letter{margin-top:22px;padding:24px 20px;background:#fffaf0;color:#3b1d60;border-radius:20px;font-size:19px;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 10px 30px #0005;transform:rotate(-1.5deg)}
+.pops{display:flex;justify-content:space-around;margin:24px 0 50px}
+.pops button{width:82px;height:102px;margin:0;padding:0;border-radius:50%;font-size:30px;animation:bob 2s ease-in-out infinite alternate}
+.pops button:nth-child(1){background:#ff5d73}.pops button:nth-child(2){background:#3fd0c9;animation-delay:.4s}.pops button:nth-child(3){background:#ffd23f;animation-delay:.8s}
+@keyframes bob{to{translate:0 -12px}}
+</style>
+<section id="wishes" class="screen" hidden>
+  <h1 id="happy"></h1>
+  <div class="letter" id="letter"></div>
+  <p id="sign" style="margin-top:14px"></p>
+  <h2 style="margin-top:28px">Pop the balloons! 🎈</h2>
+  <div class="pops" id="pops"><button aria-label="Balloon 1">🎁</button><button aria-label="Balloon 2">⭐</button><button aria-label="Balloon 3">💛</button></div>
+  <p id="surprise" role="status"></p>
+  <div id="gallery"></div>
+  <button id="replay">🔁 Blow again</button>
+  <button id="own" class="alt">Make my own greeting</button>
+</section>
+
+<script>
+const $=id=>document.getElementById(id),rnd=n=>Math.random()*n;
+// Free cloudinary.com account: put your cloud name and an UNSIGNED upload preset here
+const CLOUD='',PRESET='';
+let photos=[];
+function shrink(file){return new Promise((ok,no)=>{const img=new Image(),u=URL.createObjectURL(file);
+  img.onload=()=>{const k=Math.min(1,1000/Math.max(img.width,img.height)),c=document.createElement('canvas');
+    c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.8))};
+  img.onerror=no;img.src=u})}
+function thumbs(){$('thumbs').replaceChildren(...photos.map(src=>Object.assign(new Image(),{src,alt:'Selected photo'})))}
+$('photos').onchange=async e=>{
+  try{photos=await Promise.all([...e.target.files].slice(0,3).map(shrink));$('status').textContent=''}
+  catch(x){photos=[];$('status').textContent="Couldn't read that photo. Try a JPG or PNG."}
+  thumbs()};
+async function upload(src){
+  const f=new FormData();f.append('file',src);f.append('upload_preset',PRESET);
+  const res=await fetch(`https://api.cloudinary.com/v1_1/${CLOUD}/image/upload`,{method:'POST',body:f});
+  if(!res.ok)throw Error();return (await res.json()).secure_url}
+const PUBLIC='https://claude.ai/artifact/VvTA148YtfWqRHwkEEYvs2';
+const framed=/claude/.test(location.hostname);
+const colors=['#ffd23f','#ff5d73','#3fd0c9','#8ee05a','#ff9b54','#fff'];
+let data,stream,ac,timer,sparks=[],running=false;
+
+for(let i=0;i<12;i++){const f=document.createElement('i');f.style.background=colors[i%6];f.style.animationDelay=-i*.3+'s';$('flags').append(f)}
+for(let i=0;i<8;i++){const b=document.createElement('i');b.className='fl';b.style.cssText=`left:${i*13}%;background:${colors[i%5]};animation-duration:${11+rnd(9)}s;animation-delay:${-rnd(15)}s`;document.body.append(b)}
+
+function screen(id){
+  for(const s of document.querySelectorAll('.screen'))s.hidden=s.id!==id;
+  document.body.classList.toggle('dark',id==='party');scrollTo(0,0)}
+
+const encode=d=>'t-'+[...new TextEncoder().encode(JSON.stringify(d))].map(b=>b.toString(16).padStart(2,'0')).join('');
+function decode(h){
+  if(!/^#t-([0-9a-f]{2})+$/.test(h))return null;
+  try{const d=JSON.parse(new TextDecoder().decode(Uint8Array.from(h.slice(3).match(/../g),x=>parseInt(x,16))));
+    return d&&typeof d.n==='string'&&typeof d.m==='string'&&d.a>0?(d.p=Array.isArray(d.p)?d.p.filter(x=>String(x).startsWith('https://res.cloudinary.com/')).slice(0,3):[],d):null}catch(e){return null}}
+
+function gift(d){data=d;stop();
+  $('giftName').textContent=d.n+", you've got a gift!";
+  $('giftFrom').textContent=(d.f||'Someone')+' made something special for you';
+  screen('gift')}
+
+function party(){
+  stop();screen('party');$('note').textContent='';$('mic').hidden=false;
+  $('partyName').textContent=`${data.n}, you're ${data.a}!`;
+  $('candles').replaceChildren(...Array.from({length:Math.min(Math.floor(data.a),11)},()=>{
+    const b=document.createElement('button');b.type='button';b.className='c';b.setAttribute('aria-label','Blow out candle');
+    b.onclick=()=>blow(b);return b}))}
+function blow(el){
+  el=el||document.querySelector('.c:not(.off)');
+  if(!el||el.classList.contains('off'))return;
+  el.classList.add('off');
+  if(!document.querySelector('.c:not(.off)')){stop();$('mic').hidden=true;$('note').textContent='May your wish come true! ✨';timer=setTimeout(wishes,1500)}}
+function wishes(){
+  screen('wishes');
+  $('happy').textContent=`Happy Birthday, ${data.n}!`;
+  $('sign').textContent=data.f?'❤️ From '+data.f:'';
+  $('surprise').textContent='';$('gallery').replaceChildren();
+  for(const b of $('pops').children)b.style.visibility='';
+  const chars=[...data.m];let i=0;$('letter').textContent='';
+  (function type(){$('letter').textContent+=chars[i++]||'';if(i<chars.length)timer=setTimeout(type,35)})();
+  for(let k=0;k<7;k++)setTimeout(()=>burst(rnd(innerWidth),60+rnd(innerHeight*.5)),k*450);
+  melody()}
+[...$('pops').children].forEach((b,i)=>b.onclick=()=>{
+  const r=b.getBoundingClientRect();burst(r.x+r.width/2,r.y+r.height/2);b.style.visibility='hidden';
+  const src=data.p&&data.p[i];
+  if(src){const im=Object.assign(new Image(),{src,alt:'Birthday photo',className:'photo'});$('gallery').prepend(im);im.onload=()=>im.scrollIntoView({behavior:'smooth',block:'nearest'})}
+  $('surprise').textContent=['🎁 May this year bring you happy surprises!','⭐ May your dreams come true one by one!','💛 May you always be surrounded by love!'][i]});
+
+const cv=$('fx'),g=cv.getContext('2d');
+function burst(x,y){
+  if(matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+  const c=colors[Math.floor(rnd(6))];
+  for(let i=0;i<60;i++){const a=rnd(6.3),v=1+rnd(5);sparks.push({x,y,dx:Math.cos(a)*v,dy:Math.sin(a)*v,t:60+rnd(30),c})}
+  if(!running){running=true;cv.width=innerWidth;cv.height=innerHeight;draw()}}
+function draw(){
+  g.clearRect(0,0,cv.width,cv.height);
+  sparks=sparks.filter(p=>p.t-->0);
+  for(const p of sparks){p.x+=p.dx;p.y+=p.dy;p.dy+=.07;p.dx*=.98;g.globalAlpha=Math.min(1,p.t/30);g.fillStyle=p.c;g.fillRect(p.x,p.y,4,4)}
+  if(sparks.length)requestAnimationFrame(draw);else running=false}
+
+function audio(){try{ac=ac||new AudioContext();ac.resume()}catch(e){}}
+function melody(){
+  if(!ac)return;let t=ac.currentTime+.1;
+  [[392,.3],[392,.2],[440,.5],[392,.5],[523,.5],[494,.9],[392,.3],[392,.2],[440,.5],[392,.5],[587,.5],[523,.9]].forEach(([f,d])=>{
+    const o=ac.createOscillator(),v=ac.createGain();o.type='triangle';o.frequency.value=f;
+    v.gain.setValueAtTime(.2,t);v.gain.exponentialRampToValueAtTime(.001,t+d);
+    o.connect(v).connect(ac.destination);o.start(t);o.stop(t+d);t+=d})}
+
+function stop(){clearTimeout(timer);stream?.getTracks().forEach(t=>t.stop());stream=null}
+$('mic').onclick=async()=>{
+  if(stream)return;audio();
+  const fail="Microphone unavailable. Allow access or tap the candles.";
+  try{
+    const s=await navigator.mediaDevices.getUserMedia({audio:{noiseSuppression:false,echoCancellation:false,autoGainControl:false}});
+    if($('party').hidden||stream){s.getTracks().forEach(t=>t.stop());return}
+    stream=s;const an=ac.createAnalyser();ac.createMediaStreamSource(s).connect(an);
+    const buf=new Uint8Array(an.fftSize);let loud=0,last=0;
+    $('mic').hidden=true;$('note').textContent='💨 Now blow hard!';
+    (function loop(now){
+      if(stream!==s)return;
+      an.getByteTimeDomainData(buf);
+      const v=Math.sqrt(buf.reduce((a,x)=>a+(x-128)**2,0)/buf.length);
+      loud=v>22?loud+1:0;
+      if(loud>4&&now-last>220){last=now;blow()}
+      requestAnimationFrame(loop)})(0);
+  }catch(e){$('note').textContent=fail}};
+
+$('form').onsubmit=async e=>{e.preventDefault();
+  const d={n:$('name').value.trim(),a:+$('age').value,m:$('msg').value.trim(),f:$('from').value.trim()};
+  let urls=[],warn='';
+  if(photos.length){
+    if(!CLOUD||!PRESET||framed)warn='Photos show in Preview only. The link does not include them yet.';
+    else{$('create').disabled=true;$('status').textContent='Uploading photos…';
+      try{urls=await Promise.all(photos.map(upload))}
+      catch(x){$('status').textContent='Upload failed. Check your connection and try again.';return}
+      finally{$('create').disabled=false}}}
+  data={...d,p:photos};$('status').textContent='';
+  const base=framed?PUBLIC:location.href.split('#')[0];
+  $('link').value=base+'#'+encode({...d,p:urls});$('copied').textContent=warn;screen('ready')};
+$('copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText($('link').value);$('copied').textContent='Copied! Now send it 🚀'}
+  catch(e){$('link').select();$('copied').textContent="Link selected. Copy it manually."}};
+$('preview').onclick=()=>gift(data);
+$('open').onclick=$('box').onclick=()=>{audio();party()};
+$('replay').onclick=party;
+$('again').onclick=$('own').onclick=()=>{stop();$('form').reset();photos=[];thumbs();screen('form')};
+function route(){const d=decode(location.hash);if(d)gift(d)}
+addEventListener('hashchange',route);route();
+</script>
+</body>
+</html>
