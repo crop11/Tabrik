@@ -47,6 +47,12 @@ canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index
   <input id="name" placeholder="Birthday person's name" maxlength="30" required>
   <input id="age" type="number" placeholder="How old are they turning?" min="1" max="120" required>
   <textarea id="msg" rows="4" placeholder="Your wish" maxlength="600" required></textarea>
+  <label class="f">Cake <select id="style"><option value="">🍓 Strawberry</option><option value="choco">🍫 Chocolate</option><option value="ball">⚽ Football</option></select></label>
+  <label class="f">Birthday date (optional, locks the gift until then) <input id="date" type="date"></label>
+  <input id="secret" placeholder="Secret message inside the cake (optional)" maxlength="100">
+  <button type="button" id="rec" class="alt">🎙️ Record a voice wish (max 30s)</button>
+  <audio id="recPlay" controls hidden></audio>
+  <button type="button" id="recDel" class="alt" hidden>Delete recording</button>
   <label class="up" for="photos">📷 Add photos (up to 3)</label>
   <input id="photos" type="file" accept="image/*" multiple>
   <div class="thumbs" id="thumbs"></div>
@@ -79,7 +85,34 @@ canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index
   <button id="open">Open your gift</button>
 </section>
 
+<section id="wait" class="screen" hidden>
+  <h1 id="waitName"></h1>
+  <p>Your gift is locked until your birthday 🔒</p>
+  <h1 id="days"></h1>
+</section>
+
 <style>
+#field{position:relative;height:55vh;margin-top:16px}
+#field button{position:absolute;width:64px;height:80px;margin:0;padding:0;border-radius:50%;font-size:26px}
+</style>
+<section id="game" class="screen" hidden>
+  <h2>Pop 10 balloons to unlock your cake!</h2>
+  <p id="score"></p>
+  <div id="field"></div>
+  <button id="skip" class="alt">Skip</button>
+</section>
+
+<style>
+.cake.choco .l1{background:#6b3626}.cake.choco .l2{background:#a8643f}.cake.choco .l3{background:#3f1f17}
+.cake.ball .l1,.cake.ball .l2,.cake.ball .l3{background:repeating-linear-gradient(90deg,#2f9e44 0 24px,#40c057 24px 48px)}
+.cake.ball .l1:before{content:"⚽";position:absolute;left:0;right:0;top:16px;font-size:28px;z-index:1}
+.cake.cuttable{touch-action:none;cursor:crosshair}
+.cake.cut .l1,.cake.cut .l2,.cake.cut .l3{clip-path:polygon(0 0,47% 0,47% 100%,53% 100%,53% 0,100% 0,100% 100%,0 100%)}
+#secretBox{margin-top:20px}
+.f{display:block;margin-top:12px;text-align:left;font-weight:800;font-size:14px}
+select{width:100%;margin-top:6px;padding:14px;border:0;border-radius:16px;font:500 16px Nunito,system-ui,sans-serif;background:#fff;color:#2b1b55}
+.f input{margin-top:6px}
+audio{width:100%;margin-top:12px}
 body.dark{filter:none;background:radial-gradient(circle at 50% 60%,#4a2a5e,#0d0820 75%)}
 body.dark .flags,body.dark .fl{opacity:.2}
 .cake{position:relative;width:270px;margin:80px auto 0}
@@ -103,6 +136,9 @@ body.dark .flags,body.dark .fl{opacity:.2}
   <div class="cake"><div class="candles" id="candles"></div><div class="l1"></div><div class="l2"></div><div class="l3"></div><div class="plate"></div></div>
   <button id="mic">🎤 Turn on microphone</button>
   <p id="note" role="status"></p>
+  <button id="cut" hidden>🔪 Cut the cake</button>
+  <div id="secretBox" class="letter" role="status" hidden></div>
+  <button id="next" hidden>💌 Read your wishes</button>
 </section>
 
 <style>
@@ -115,12 +151,14 @@ body.dark .flags,body.dark .fl{opacity:.2}
 <section id="wishes" class="screen" hidden>
   <h1 id="happy"></h1>
   <div class="letter" id="letter"></div>
+  <audio id="voice" controls hidden></audio>
   <p id="sign" style="margin-top:14px"></p>
   <h2 style="margin-top:28px">Pop the balloons! 🎈</h2>
   <div class="pops" id="pops"><button aria-label="Balloon 1">🎁</button><button aria-label="Balloon 2">⭐</button><button aria-label="Balloon 3">💛</button></div>
   <p id="surprise" role="status"></p>
   <div id="gallery"></div>
-  <button id="replay">🔁 Blow again</button>
+  <button id="thanks">💬 Say thank you on Telegram</button>
+  <button id="replay" class="alt">🔁 Blow again</button>
   <button id="own" class="alt">Make my own greeting</button>
 </section>
 
@@ -140,7 +178,7 @@ $('photos').onchange=async e=>{
   thumbs()};
 async function upload(src){
   const f=new FormData();f.append('file',src);f.append('upload_preset',PRESET);
-  const res=await fetch(`https://api.cloudinary.com/v1_1/${CLOUD}/image/upload`,{method:'POST',body:f});
+  const res=await fetch(`https://api.cloudinary.com/v1_1/${CLOUD}/auto/upload`,{method:'POST',body:f});
   if(!res.ok)throw Error();return (await res.json()).secure_url}
 const PUBLIC='https://claude.ai/artifact/VvTA148YtfWqRHwkEEYvs2';
 const framed=/claude/.test(location.hostname);
@@ -155,18 +193,30 @@ function screen(id){
   document.body.classList.toggle('dark',id==='party');scrollTo(0,0)}
 
 const encode=d=>'t-'+[...new TextEncoder().encode(JSON.stringify(d))].map(b=>b.toString(16).padStart(2,'0')).join('');
+const cloud=x=>typeof x==='string'&&x.startsWith('https://res.cloudinary.com/');
 function decode(h){
   if(!/^#t-([0-9a-f]{2})+$/.test(h))return null;
   try{const d=JSON.parse(new TextDecoder().decode(Uint8Array.from(h.slice(3).match(/../g),x=>parseInt(x,16))));
-    return d&&typeof d.n==='string'&&typeof d.m==='string'&&d.a>0?(d.p=Array.isArray(d.p)?d.p.filter(x=>String(x).startsWith('https://res.cloudinary.com/')).slice(0,3):[],d):null}catch(e){return null}}
+    return d&&typeof d.n==='string'&&typeof d.m==='string'&&d.a>0?(d.p=Array.isArray(d.p)?d.p.filter(cloud).slice(0,3):[],d.v=cloud(d.v)?d.v:'',d):null}catch(e){return null}}
 
-function gift(d){data=d;stop();
+function gift(d,preview){data=d;stop();
+  const m=/^(\d{4})-(\d\d)-(\d\d)$/.exec(d.dt||'');
+  if(m&&!preview){const left=Math.round((new Date(m[1],m[2]-1,m[3])-new Date().setHours(0,0,0,0))/864e5);
+    if(left>0){$('waitName').textContent=d.n+', almost there!';$('days').textContent=left+(left>1?' days':' day')+' to go';screen('wait');return}}
   $('giftName').textContent=d.n+", you've got a gift!";
   $('giftFrom').textContent=(d.f||'Someone')+' made something special for you';
   screen('gift')}
 
+function game(){
+  stop();screen('game');let n=0;const f=$('field');f.replaceChildren();$('score').textContent='0 / 10';
+  const spot=b=>{b.style.left=rnd(f.clientWidth-64)+'px';b.style.top=rnd(f.clientHeight-80)+'px'};
+  for(let i=0;i<10;i++){const b=document.createElement('button');b.type='button';b.textContent='🎈';b.style.background=colors[i%5];f.append(b);spot(b);
+    b.onclick=()=>{burst(b.getBoundingClientRect().x+32,b.getBoundingClientRect().y+40);b.remove();$('score').textContent=++n+' / 10';
+      for(const o of f.children)spot(o);if(n===10)timer=setTimeout(party,700)}}}
 function party(){
   stop();screen('party');$('note').textContent='';$('mic').hidden=false;
+  for(const id of ['cut','next','secretBox'])$(id).hidden=true;
+  cake.className='cake '+(['choco','ball'].includes(data.s)?data.s:'');$('candles').hidden=false;
   $('partyName').textContent=`${data.n}, you're ${data.a}!`;
   $('candles').replaceChildren(...Array.from({length:Math.min(Math.floor(data.a),11)},()=>{
     const b=document.createElement('button');b.type='button';b.className='c';b.setAttribute('aria-label','Blow out candle');
@@ -175,7 +225,17 @@ function blow(el){
   el=el||document.querySelector('.c:not(.off)');
   if(!el||el.classList.contains('off'))return;
   el.classList.add('off');
-  if(!document.querySelector('.c:not(.off)')){stop();$('mic').hidden=true;$('note').textContent='May your wish come true! ✨';timer=setTimeout(wishes,1500)}}
+  if(!document.querySelector('.c:not(.off)')){stop();$('mic').hidden=true;$('note').textContent='May your wish come true! ✨ Now swipe across the cake to cut it.';$('cut').hidden=false;cake.classList.add('cuttable')}}
+const cake=document.querySelector('.cake');let startX=null;
+function cut(){
+  if(!cake.classList.contains('cuttable'))return;
+  cake.classList.replace('cuttable','cut');$('candles').hidden=true;$('cut').hidden=true;$('note').textContent='';
+  $('secretBox').textContent='🤫 '+(data.x||'You are more loved than you know!');$('secretBox').hidden=false;$('next').hidden=false;
+  const b=cake.getBoundingClientRect();burst(b.x+b.width/2,b.y+b.height/2)}
+cake.onpointerdown=e=>startX=e.clientX;
+cake.onpointermove=e=>{if(startX!==null&&Math.abs(e.clientX-startX)>80)cut()};
+onpointerup=onpointercancel=()=>startX=null;
+$('cut').onclick=cut;$('next').onclick=()=>wishes();
 function wishes(){
   screen('wishes');
   $('happy').textContent=`Happy Birthday, ${data.n}!`;
@@ -185,7 +245,8 @@ function wishes(){
   const chars=[...data.m];let i=0;$('letter').textContent='';
   (function type(){$('letter').textContent+=chars[i++]||'';if(i<chars.length)timer=setTimeout(type,35)})();
   for(let k=0;k<7;k++)setTimeout(()=>burst(rnd(innerWidth),60+rnd(innerHeight*.5)),k*450);
-  melody()}
+  const v=$('voice');v.hidden=!data.v;
+  if(data.v){v.src=data.v;v.play().catch(()=>{})}else melody()}
 [...$('pops').children].forEach((b,i)=>b.onclick=()=>{
   const r=b.getBoundingClientRect();burst(r.x+r.width/2,r.y+r.height/2);b.style.visibility='hidden';
   const src=data.p&&data.p[i];
@@ -212,7 +273,7 @@ function melody(){
     v.gain.setValueAtTime(.2,t);v.gain.exponentialRampToValueAtTime(.001,t+d);
     o.connect(v).connect(ac.destination);o.start(t);o.stop(t+d);t+=d})}
 
-function stop(){clearTimeout(timer);stream?.getTracks().forEach(t=>t.stop());stream=null}
+function stop(){$('voice').pause();clearTimeout(timer);stream?.getTracks().forEach(t=>t.stop());stream=null}
 $('mic').onclick=async()=>{
   if(stream)return;audio();
   const fail="Microphone unavailable. Allow access or tap the candles.";
@@ -231,25 +292,41 @@ $('mic').onclick=async()=>{
       requestAnimationFrame(loop)})(0);
   }catch(e){$('note').textContent=fail}};
 
+let voice='',recorder;
+function setVoice(v){voice=v;$('recPlay').hidden=$('recDel').hidden=!v;if(v)$('recPlay').src=v;else $('recPlay').removeAttribute('src')}
+$('rec').onclick=async()=>{
+  if(recorder){if(recorder.state==='recording')recorder.stop();return}
+  try{
+    const st=await navigator.mediaDevices.getUserMedia({audio:true}),chunks=[],rc=recorder=new MediaRecorder(st);
+    const limit=setTimeout(()=>rc.state==='recording'&&rc.stop(),30000);
+    rc.ondataavailable=e=>chunks.push(e.data);
+    rc.onstop=()=>{clearTimeout(limit);st.getTracks().forEach(t=>t.stop());recorder=null;$('rec').textContent='🎙️ Record again';
+      const fr=new FileReader();fr.onload=()=>setVoice(fr.result);fr.readAsDataURL(new Blob(chunks,{type:rc.mimeType}))};
+    rc.start();$('rec').textContent='⏹️ Stop recording';
+  }catch(e){recorder=null;$('status').textContent='Microphone unavailable. Allow access and try again.'}};
+$('recDel').onclick=()=>setVoice('');
 $('form').onsubmit=async e=>{e.preventDefault();
-  const d={n:$('name').value.trim(),a:+$('age').value,m:$('msg').value.trim(),f:$('from').value.trim()};
-  let urls=[],warn='';
-  if(photos.length){
-    if(!CLOUD||!PRESET||framed)warn='Photos show in Preview only. The link does not include them yet.';
-    else{$('create').disabled=true;$('status').textContent='Uploading photos…';
-      try{urls=await Promise.all(photos.map(upload))}
+  const d={n:$('name').value.trim(),a:+$('age').value,m:$('msg').value.trim(),f:$('from').value.trim(),s:$('style').value,dt:$('date').value,x:$('secret').value.trim()};
+  if(recorder){$('status').textContent='Stop the recording first.';return}
+  let urls=[],vurl='',warn='';
+  if(photos.length||voice){
+    if(!CLOUD||!PRESET||framed)warn='Photos and voice show in Preview only. The link does not include them yet.';
+    else{$('create').disabled=true;$('status').textContent='Uploading…';
+      try{urls=await Promise.all(photos.map(upload));if(voice)vurl=await upload(voice)}
       catch(x){$('status').textContent='Upload failed. Check your connection and try again.';return}
       finally{$('create').disabled=false}}}
-  data={...d,p:photos};$('status').textContent='';
+  data={...d,p:photos,v:voice};$('status').textContent='';
   const base=framed?PUBLIC:location.href.split('#')[0];
-  $('link').value=base+'#'+encode({...d,p:urls});$('copied').textContent=warn;screen('ready')};
+  $('link').value=base+'#'+encode({...d,p:urls,v:vurl});$('copied').textContent=warn;screen('ready')};
 $('copy').onclick=async()=>{
   try{await navigator.clipboard.writeText($('link').value);$('copied').textContent='Copied! Now send it 🚀'}
   catch(e){$('link').select();$('copied').textContent="Link selected. Copy it manually."}};
-$('preview').onclick=()=>gift(data);
-$('open').onclick=$('box').onclick=()=>{audio();party()};
+$('preview').onclick=()=>gift(data,true);
+$('open').onclick=$('box').onclick=()=>{audio();game()};
+$('skip').onclick=party;
+$('thanks').onclick=()=>{location.href='https://t.me/share/url?url='+encodeURIComponent(location.href)+'&text='+encodeURIComponent('Thank you for the birthday surprise! ❤️')};
 $('replay').onclick=party;
-$('again').onclick=$('own').onclick=()=>{stop();$('form').reset();photos=[];thumbs();screen('form')};
+$('again').onclick=$('own').onclick=()=>{stop();$('form').reset();photos=[];thumbs();setVoice('');$('rec').textContent='🎙️ Record a voice wish (max 30s)';screen('form')};
 function route(){const d=decode(location.hash);if(d)gift(d)}
 addEventListener('hashchange',route);route();
 </script>
